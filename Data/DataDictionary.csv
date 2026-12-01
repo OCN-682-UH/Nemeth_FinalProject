@@ -1,0 +1,27 @@
+﻿ColumnName,Descriptions,ExpectedValues,Notes
+Day,Day of the month,1 to 31,
+Month,Month of the trip,January to December,
+Year,Year of the trip,,
+Date,ddmmyyyy,,
+Time,The hour the trip began,7 to 19,"Always round down. E.g., A 7:45 start time is 7"
+Sunset,Was this a regular tour or sunset tour?,0 or 1,0 (regular) or 1 (sunset)
+Location,Which location did the trip occur at?,Town or Ko Olina,
+Captain,Which captain led the trip,Names or numbers,Numbers used for redaction purposes here.
+NumGuests,How many guests onboard,,
+TotalTips,Total amount of tips earned,,
+TipsPerGuest,TotalTips divided by NumGuests,,
+Dolphins,Presence of dolphins,0 or 1,0 (absent) 1 (present)
+Whales,Presence of whales,0 or 1,0 (absent) 1 (present)
+Turtles,Presence of turtles,0 or 1,0 (absent) 1 (present)
+Other,Presence of other species,0 or 1,0 (absent) 1 (present)
+OtherSpecies,Name of other species,,
+Comments,Useful comments/notes ,,
+NumTurtles,Number of turtles observed,,
+Captain3Era,Before or after arrival of Captain 3,0 or 1,0 (before Captain 3) 1 (after Captain 3)
+EncounterTimePercentage,Time of animal encounter (% relative to end),1 to 100,45 minutes into a 60 minute tour is 75%
+Jump,Did any animal in the encounter jump?,0 or 1,0 (no jump) 1 (jump)
+Bowride,Did any animal in the encounter bowride?,0 or 1,0 (no bowride) 1 (bowride)
+GroupSize,Number of animals in the encounter,,
+EncounterDuration,Duration of the encounter (to nearest minute),,From first guest sighting to captain deciding to leave group
+EncounterDistance,Minimum distance from the boat to the nearest animal in the group (meters) ,,
+TwoEncounters,Did multiple encounters occur during the trip?,0 or 1,0 (only 1 encounter) 1 (Two encounters)
