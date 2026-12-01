@@ -14,20 +14,11 @@ theme: minty
 Load libraries
 
 ```{r}
-library(readr)
-library(dplyr)
-library(grid)
-library(ggplot2)
 library(tidyverse)
-library(readxl)
-library(lubridate)
-library(openxlsx)
-library(estimatr)   # for lm_robust()
-library(car)
-library(rstatix)
-library(PMCMRplus)
 library(ggpmisc) # found this package to add equation and r2 to plots
 library(here)
+library(ggExtra)
+library(patchwork)
 ```
 
 **Load data**
@@ -64,8 +55,6 @@ Data <- Data |>
 Create columns for when only a certain species is present. This will be useful when we want to do analyses where only certain species were observed on a trip. 0 = false (that species was not seen). 1 = true (that species was seen).
 
 ```{r}
-
-  
 # Create Only-species columns
 Data <- Data |> 
   mutate(
@@ -166,6 +155,8 @@ Town_Regular <- Data |>
 First, I think it makes sense to create an exploratory plot showing the effect of the number of passengers onboard a trip and the tips earned per passenger. You could hypothesize that as the boat nears capacity, the satisfaction of some guests may decline, leading to less tips earned. If significant, we may need to consider this effect in further analyses.
 
 ```{r}
+#| fig-cap: A scatterplot of the tips earned per guest (USD) and the number of guests onboard. Each black dot represents a trip, and the solid black line is the ordinary least squares (OLS) linear regression with the shaded gray region representing the 95% confidence interval around the mean. The gray density plots show the distribution of each variable. 
+
 Plot_TPG_NumGuests <- ggplot(
   Town_Regular,
   aes(x = NumGuests, y = TipsPerGuest)
@@ -173,12 +164,1045 @@ Plot_TPG_NumGuests <- ggplot(
   geom_point(size = 2.8, alpha = 0.85, color = "black") +
   stat_poly_line(color = "black") + # Uses ggpmisc for line and shaded SE
   stat_poly_eq(use_label(c("eq", "R2")), # Add equation and r squared
-               label.x = "right", label.y = "top") +
+               label.x = 0.95, label.y = 0.87) + # adjust positioning
   labs(
     x = "Number of guests",
     y = "Tips per guest (USD)"
   ) +
   theme_bw(base_size = 14)
 
-Plot_TPG_NumGuests
+# Add the density plots on the edges using gg marginal (adapted from my Week 4 homework)
+Plot_TPG_NumGuests_Density <- ggMarginal(
+  Plot_TPG_NumGuests,
+  type = "density",
+  fill = "grey70",   # one color, since there are no groups
+  alpha = 0.6
+)
+
+Plot_TPG_NumGuests_Density
+
+# Save figure
+ggsave(
+  filename = here("Output", "Plot_TPG_NumGuests_Density.png"),
+  plot = Plot_TPG_NumGuests_Density,
+  width = 12,
+  height = 10,
+  dpi = 300,
+  bg = "transparent"
+)
 ```
+
+This exploratory plot shows a weak negative relationship between the number of guests on a trip and the amount of tips earned per guest. This makes sense, as guest satisfaction is expected to decline as the boat nears capacity. However, the weak nature of the relationship does not warrant inclusion of the number of guests onboard in further modelling decisions.
+
+- **Tips per guest as a function of the captain leading the trip**
+
+Another potentially big confounding variable is the captain of the trip. Each trip consists of one captain and one deckhand, and I was always the deckhand. Anecdotally, I noticed some captains seemed to generate more money than others, so I wanted to explore this, and incorporate when marine mammals were present or not.
+
+To make this plot, I wanted to explore another way of adding sample sizes, given that there are \~16 different bars, so I opted to include the number of trips per captain beneath each bar instead of jittering a bunch of points.
+
+This required a few different steps...
+
+1.  Add marine mammal presence labels and make captains categorical
+
+```{r}
+# Add marine mammal presence labels
+Analysis_TipsPerGuest_Captain_MMPresence <- Town_Regular |>
+  mutate(
+    Captain = factor(Captain),          # treat captains as categories not a number scale
+    MMLabel = ifelse(MMPresence == 1, "Present", "Absent"),
+    MMLabel = factor(MMLabel, levels = c("Absent", "Present")) # make these labels categorical
+  )
+
+# Assign  colors
+MM_Presence_Colors <- c(
+  "Absent" = "#EE6363",
+  "Present" = "#00BFFF"
+)
+```
+
+2.  Getting summary stats per captain by marine mammal presence
+
+```{r}
+# Summary stats per Captain x marine mammal presence
+Summary_TipsPerGuest_Captain_MMPresence <- Analysis_TipsPerGuest_Captain_MMPresence |>
+  group_by(Captain, MMLabel) |>
+  summarise(
+    NumTrips = n(),
+    MeanTPG = mean(TipsPerGuest, na.rm = TRUE),
+    SDTPG = sd(TipsPerGuest, na.rm = TRUE),
+    .groups = "drop" # ungroup for later analyses, if any
+  )
+```
+
+3.  Adding sample size labels
+
+```{r}
+# Sample size labels
+Annotations_TipsPerGuest_Captain_MMPresence <- Summary_TipsPerGuest_Captain_MMPresence |>
+  mutate(
+    label = paste0("n = ", NumTrips, " trips"),
+    y = case_when(
+      MMLabel == "Absent" ~ -0.25, # Position label beneath bars
+      MMLabel == "Present" ~ -0.65, # Position label beneath bars
+      TRUE ~ -0.25
+    )
+  )
+```
+
+And finally, plotting!
+
+```{r}
+#| fig-cap: A barplot showing the mean tips earned per captain. Red bars indicate marine mammal absence and blue bars represent marine mammal presence. All data shown includes trips when turtles were present. Sample sizes for each captain can be seen above their number, in the respective colors corresponding to marine mammal presence or absence. 
+
+# Plot
+Plot_TipsPerGuest_Captain <- ggplot() +
+  
+  # Bars
+  geom_col(
+    data = Summary_TipsPerGuest_Captain_MMPresence,
+    aes(x = Captain, y = MeanTPG, fill = MMLabel),
+    position = position_dodge(width = 0.7),
+    width = 0.6,
+    alpha = 0.85
+  ) +
+  
+  # SD error bars
+  geom_errorbar(
+    data = Summary_TipsPerGuest_Captain_MMPresence,
+    aes(
+      x = Captain,
+      ymin = MeanTPG - SDTPG,
+      ymax = MeanTPG + SDTPG,
+      group = MMLabel
+    ),
+    position = position_dodge(width = 0.7),
+    width = 0.2,
+    linewidth = 0.6
+  ) +
+  
+  # Sample size labels
+  geom_text(
+    data = Annotations_TipsPerGuest_Captain_MMPresence,
+    aes(x = Captain, y = y, label = label, color = MMLabel),
+    fontface = "bold",
+    size = 3.5,
+    show.legend = FALSE
+  ) +
+  
+  # Colors
+  scale_fill_manual(
+    name = "Marine mammal presence",
+    values = MM_Presence_Colors
+  ) +
+  scale_color_manual(
+    values = MM_Presence_Colors
+  ) +
+  
+  # Y-axis ticks every 2
+  scale_y_continuous(
+    breaks = seq(
+      0,
+      ceiling(max(Analysis_TipsPerGuest_Captain_MMPresence$TipsPerGuest, na.rm = TRUE) / 2) * 2, # round up to the nearest multiple of 2... (ceiling helps with this)
+      by = 2 # count by 2 on y axis
+    ),
+    expand = expansion(mult = c(0.04, 0.05)) # add a bit of extra space around the y-axis, as a fraction of the range
+  ) +
+  
+  labs(
+    x = "Captain",
+    y = "Mean tips per guest (USD)"
+  ) +
+  
+  theme_minimal(base_size = 14) +
+  theme(
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.line.x = element_line(color = "black", linewidth = 0.9),
+    axis.line.y = element_line(color = "black", linewidth = 0.9),
+    axis.ticks = element_line(color = "black", linewidth = 0.7),
+    axis.ticks.length = unit(3, "pt"),
+    legend.position = "inside", # legend inside of the plot, not outside
+    legend.position.inside = c(0.80, 0.92),   # change legend position
+    legend.justification = c(0.5, 1)         # which part of the legend sits at that spot
+  )
+
+# Show figure
+Plot_TipsPerGuest_Captain
+
+# Save figure
+ggsave(
+  filename = here("Output", "Plot_TipsPerGuest_Captain.png"),
+  plot = Plot_TipsPerGuest_Captain,
+  width = 10,
+  height = 6,
+  dpi = 300,
+  bg = "transparent"
+)
+```
+
+This plot demostrates that there is a difference in the amount of tips earned depending on the captain leading the trip. This plot also shows that regardless of the captain, tips earned are greater when marine mammals are present. While I expected this plot to be a simple exploratory plot, I actually found this plot to be the most powerful to our story. The biggest takeaway comes from the fact that Captain 3 earns more tips on average when marine mammals are ABSENT than any of the other captains earn when they are PRESENT. This implies that the dynamics of the crew and crew/guest interactions may be far more important in increasing employee earnings than simply relying on wildlife. Given that Captain 3 earns substantially more than [all]{.underline} other captains, I will filter out their data for further analyses.
+
+```{r}
+Town_Regular_3Removed <- Town_Regular |>
+  filter(Captain != 3)
+```
+
+- **How do** **tips per guest change when marine mammals are present or not?**
+
+The primary goal of this work is to quantify the effect that marine megafauna has on the tips earned on a trip.
+
+I will start again by creating a dataframe for this plot/analysis
+
+```{r}
+Analysis_TipsPerGuest_MMPresence <- Town_Regular_3Removed |>
+  filter(
+    !is.na(TipsPerGuest),
+    !is.na(MMPresence),
+    Turtles == 1 # Only when turtles are present (the majority of the time), but just to be safe
+  ) |>
+  mutate(
+    MMPresenceFactor = factor(
+      MMPresence,
+      levels = c(0, 1),
+      labels = c("Absent", "Present")
+    ) # make sure marine mammal presence is a factor
+  )
+
+MM_Presence_Colors <- c(
+  "Absent" = "#EE6363",
+  "Present" = "#00BFFF"
+)
+```
+
+Then I will plot the data. This is a really important plot for the story, and I imagine this will be the central plot to explain to the public the impact that marine megafauna has on employee earnings. Given that a lot of people with non-scientific backgrounds may see this figure, I want it to be as clean and easy to interpret as possible.
+
+```{r}
+#| fig-cap: A boxplot showing the spread of tips per guest when marine mammals are absent (red) and present (blue). Each dot represents a trip. The median and mean values are indicated by the black and gray bars, respectively. The 25%-75% IQR is shown by the box, with the black whiskers extending to 1.5x the IQR of the box.
+
+# plot data
+Plot_TipsPerGuest_MMPresence <- ggplot(
+  Analysis_TipsPerGuest_MMPresence,
+  aes(
+    x = MMPresenceFactor,
+    y = TipsPerGuest,
+    fill = MMPresenceFactor
+  )
+) +
+  geom_boxplot(
+    outlier.shape = NA, # do not show outliers twice, since we are jittering
+    outlier.size = 2,
+    fill = NA
+  ) +
+  stat_summary(
+    fun = mean,
+    geom = "crossbar",
+    color = "darkgray",
+    width = 0.745,
+    size = 0.55,
+    show.legend = FALSE
+  ) + # Add gray bar for the mean
+  geom_jitter(
+    aes(color = MMPresenceFactor),
+    width = 0.15,      # sideways spread in points
+    size = 1.9,
+    alpha = 0.6        # some transparency so overlapping points show
+  ) +
+  scale_fill_manual(
+    name = "Marine mammal presence",
+    values = MM_Presence_Colors
+  ) +
+  scale_color_manual(values = MM_Presence_Colors) +
+  scale_y_continuous(breaks = seq(0, 10, by = 2)) +
+  coord_cartesian(ylim = c(0, 10)) + # y axis from 0-10
+  labs(
+    x = "Marine mammal presence",
+    y = "Tips per guest (USD)"
+  ) +
+  guides(
+    fill = guide_legend(
+      override.aes = list(color = "black")
+    )
+  ) +
+  theme_bw(base_size = 14) +
+  theme(
+    panel.grid.major.x = element_blank(),   # remove vertical lines only
+    axis.line.x = element_line(color = "black", linewidth = 0.9),
+    axis.line.y = element_line(color = "black", linewidth = 0.9),
+    axis.ticks = element_line(color = "black", linewidth = 0.7),
+    axis.ticks.length = unit(3, "pt"),
+    legend.position = "none"
+  )
+
+# Show figure
+Plot_TipsPerGuest_MMPresence
+
+# Save figure
+ggsave(
+  filename = here("Output", "Plot_TipsPerGuest_MMPresence.png"),
+  plot = Plot_TipsPerGuest_MMPresence,
+  width = 10,
+  height = 6,
+  dpi = 300,
+  bg = "transparent"
+)
+
+# Results that are useful for writing
+
+# Group means
+Result_Mean_TipsPerGuest_MMPresence_Absent <- mean(
+  Analysis_TipsPerGuest_MMPresence$TipsPerGuest[
+    Analysis_TipsPerGuest_MMPresence$MMPresenceFactor == "Absent"
+  ],
+  na.rm = TRUE
+)
+
+Result_Mean_TipsPerGuest_MMPresence_Present <- mean(
+  Analysis_TipsPerGuest_MMPresence$TipsPerGuest[
+    Analysis_TipsPerGuest_MMPresence$MMPresenceFactor == "Present"
+  ],
+  na.rm = TRUE
+)
+
+# Difference in means 
+Result_Difference_TipsPerGuest_MMPresence <-
+  Result_Mean_TipsPerGuest_MMPresence_Present -
+  Result_Mean_TipsPerGuest_MMPresence_Absent
+
+# Percent increase (relative to Absent baseline)
+Result_PercentIncrease_TipsPerGuest_MMPresence <-
+  100 * (
+    Result_Difference_TipsPerGuest_MMPresence /
+      Result_Mean_TipsPerGuest_MMPresence_Absent
+  )
+
+# Result for mean guests per trip
+result_mean_guests <- mean(Town_Regular$NumGuests)
+
+# extra tips per trip
+Result_Extra_Tips_Per_Trip <- ((Result_Difference_TipsPerGuest_MMPresence * result_mean_guests)/2)
+
+# percent of base pay
+Result_Extra_Tips_Over_Pay_Percent <- (Result_Extra_Tips_Per_Trip/35) * 100
+```
+
+Here you can see that on average the crew earns \$`r round(Result_Difference_TipsPerGuest_MMPresence, 2)` (`r round(Result_PercentIncrease_TipsPerGuest_MMPresence, 1)`%) more in tips per guest when marine mammals are present. Given an average of `r round(result_mean_guests, 1)` guests per trip, and the fact that I earn \$35 per trip, this represents approximately \$`r round(Result_Extra_Tips_Per_Trip, 2)` more per trip, or a `r round(Result_Extra_Tips_Over_Pay_Percent, 1)`% increase over my \$35 per trip base pay.
+
+- **Do tips per guest differ depending on the marine megafauna group observed?**
+
+Make the dataframe for this plot/analysis (still excluding captain 3). We want to look if there are any differences between the different species of megafauna observed. To do this, we need to only include trips where one species of megafauna was seen. However, turtles are seen on \>95% of trips, so we will include those with other species of megafauna, but these can be compared with the just "Turtles" box to see how much of an impact the other species has on tips earned.
+
+```{r}
+# We are essentially creating a dataframe of 2 columns, megafauna group and tips per guest. Baasically the long format that ggplot will use.
+Analysis_TipsPerGuest_MegafaunaGroup <- dplyr::bind_rows(
+  
+  Town_Regular_3Removed |>
+    filter(Nothing == 1) |>
+    transmute(
+      MegafaunaGroup = "Nothing",
+      TipsPerGuest = TipsPerGuest
+    ),
+  
+  Town_Regular_3Removed |>
+    filter(OnlyTurtles == 1) |>
+    transmute(
+      MegafaunaGroup = "Turtles",
+      TipsPerGuest = TipsPerGuest
+    ),
+  
+  Town_Regular_3Removed |>
+    filter(OnlyDolphins == 1, Turtles == 1) |>
+    transmute(
+      MegafaunaGroup = "Dolphins + Turtles",
+      TipsPerGuest = TipsPerGuest
+    ),
+  
+  Town_Regular_3Removed |>
+    filter(OnlyWhales == 1, Turtles == 1) |>
+    transmute(
+      MegafaunaGroup = "Whales + Turtles",
+      TipsPerGuest = TipsPerGuest
+    ),
+  
+  Town_Regular_3Removed |>
+    filter(OnlySeals == 1, Turtles == 1) |>
+    transmute(
+      MegafaunaGroup = "Seals + Turtles",
+      TipsPerGuest = TipsPerGuest
+    )
+) |>
+  filter(!is.na(TipsPerGuest)) |>
+  mutate(
+    MegafaunaGroup = factor(
+      MegafaunaGroup,
+      levels = c(
+        "Nothing",
+        "Turtles",
+        "Dolphins + Turtles",
+        "Seals + Turtles",
+        "Whales + Turtles"
+      ) # This is the order these species will appear on the plot, so I want smallest to biggest.
+    )
+  )
+```
+
+```{r}
+#| fig-cap: A boxplot showing the spread of tips per guest by species of marine megafauna present. Each dot represents a trip. The median and mean values are indicated by the black and gray bars, respectively. The 25%-75% IQR is shown by the box, with the black whiskers extending to 1.5x the IQR of the box.
+
+# Colors
+MegafaunaGroup_Point_Colors <- c(
+  "Nothing" = "#CD5C5C",
+  "Turtles" = "#3E6B3E",
+  "Dolphins + Turtles" = "#00688B",
+  "Seals + Turtles" = "#B08F6A",
+  "Whales + Turtles" = "#4A5F6B"
+)
+
+
+# plot
+Plot_TipsPerGuest_MegafaunaGroup <- ggplot(
+  Analysis_TipsPerGuest_MegafaunaGroup,
+  aes(x = MegafaunaGroup, y = TipsPerGuest, fill = MegafaunaGroup)
+) +
+  
+  # Boxplots
+  geom_boxplot(
+    outlier.shape = NA,
+    fill = NA,
+    alpha = 0.75
+  ) +
+  
+  # Mean crossbar
+  stat_summary(
+    fun = mean,
+    geom = "crossbar",
+    color = "darkgray",
+    width = 0.738,
+    size = 0.45
+  ) + # Add gray bar for the mean
+  
+  # Jitter data points
+  geom_jitter(
+    aes(color = MegafaunaGroup),
+    width = 0.15,
+    size = 1.8,
+    alpha = 0.6,
+    show.legend = FALSE
+  ) +
+  
+  scale_fill_manual(values = MegafaunaGroup_Point_Colors) +
+  scale_color_manual(values = MegafaunaGroup_Point_Colors) +
+  
+  scale_y_continuous(
+    breaks = seq(0, 10, by = 2)) +
+  scale_x_discrete(
+    labels = c(
+      "Dolphins + Turtles" = "Dolphins and\nturtles",
+      "Whales + Turtles"   = "Whales and\nturtles",
+      "Seals + Turtles"    = "Seals and\nturtles"
+    )
+  ) +
+  coord_cartesian(ylim = c(0, 10)) + # y-axis from 0-10, easier to view
+  
+  labs(
+    x = "Marine megafauna groups observed",
+    y = "Tips per guest (USD)"
+  ) +
+  
+  theme_minimal(base_size = 14) +
+  theme(
+    panel.grid.major.x = element_blank(),   # remove vertical lines onl
+    axis.line.x = element_line(color = "black", linewidth = 0.9),
+    axis.line.y = element_line(color = "black", linewidth = 0.9),
+    axis.ticks = element_line(color = "black", linewidth = 0.7),
+    axis.ticks.length = unit(3, "pt"),
+    legend.position = "none" 
+  )
+
+# Show figure
+Plot_TipsPerGuest_MegafaunaGroup
+
+# Save figure
+ggsave(
+  filename = here("Output", "Plot_TipsPerGuest_MegafaunaGroup.png"),
+  plot = Plot_TipsPerGuest_MegafaunaGroup,
+  width = 10,
+  height = 6,
+  dpi = 300,
+  bg = "transparent"
+)
+```
+
+The main takeaway here is that there is some effect of the species of megafauna observed and the amount of tips earned. This is similar to the last plot, but offers more detail, as we include trips when nothing was seen and we also split up marine mammals into their own species. You can see that even just seeing a turtle, relative to seeing nothing, increases the crew's earnings. Furthermore, as the species continue to grow in size, the tips earned per guest increases. More data are needed for humpback whales to make the comparisons stronger.
+
+- **Do tips per guest differ depending on the variety of marine megafauna species observed?**
+
+One could hypothesize that seeing multiple different species of megafauna rather than just one or even none. Here we can visualize that difference. I will start by creating a dataframe, similar to the above analysis, where we create a column for number of megafauna species observed and another for tips per guest.
+
+```{r}
+  # Create dataframe for analysis
+  Analysis_TipsPerGuest_SpeciesVariety <- dplyr::bind_rows(
+    
+    # Nothing observed
+    Town_Regular_3Removed |>
+      filter(
+        Nothing == 1
+      ) |>
+      transmute(
+        SpeciesVarietyGroup = "Nothing",
+        TipsPerGuest = TipsPerGuest
+      ),
+    
+    # Only turtles observed
+    Town_Regular_3Removed |>
+      filter(
+        OnlyTurtles == 1
+      ) |>
+      transmute(
+        SpeciesVarietyGroup = "Only turtles",
+        TipsPerGuest = TipsPerGuest
+      ),
+    
+    # Turtles + one marine mammal species
+    Town_Regular_3Removed |>
+      filter(
+        OneMMPresence == 1,
+        Turtles == 1
+      ) |>
+      transmute(
+        SpeciesVarietyGroup = "1 Marine mammal species + turtles",
+        TipsPerGuest = TipsPerGuest
+      ),
+    
+    # Turtles + multiple marine mammal species
+    Town_Regular_3Removed |>
+      filter(
+        MultipleMMPresence == 1,
+        Turtles == 1
+      ) |>
+      transmute(
+        SpeciesVarietyGroup = "2 Marine mammal species + turtles",
+        TipsPerGuest = TipsPerGuest
+      )
+    
+  ) |>
+    filter(!is.na(TipsPerGuest)) |>
+    mutate(
+      SpeciesVarietyGroup = factor(
+        SpeciesVarietyGroup,
+        levels = c(
+          "Nothing",
+          "Only turtles",
+          "1 Marine mammal species + turtles",
+          "2 Marine mammal species + turtles"
+        ) # make sure these are factors again
+      )
+    )
+```
+
+Plot the data!
+
+```{r}
+#| fig-cap: A boxplot showing the spread of tips per guest by number of different species of marine megafauna present. Each dot represents a trip. The median and mean values are indicated by the black and gray bars, respectively. The 25%-75% IQR is shown by the box, with the black whiskers extending to 1.5x the IQR of the box.
+
+SpeciesVariety_Colors <- c(
+  "Nothing" = "#EE6363",
+  "Only turtles" = "#458B00",
+  "1 Marine mammal species + turtles" = "#FFD700",
+  "2 Marine mammal species + turtles" = "#9370DB"
+)
+
+SpeciesVariety_Point_Colors <- c(
+  "Nothing" = "#CD5C5C",
+  "Only turtles" = "#3E6B3E",
+  "1 Marine mammal species + turtles" = "#C9A200",
+  "2 Marine mammal species + turtles" = "#6E56A3"
+)
+
+
+# plot
+Plot_TipsPerGuest_SpeciesVariety <- ggplot(
+  Analysis_TipsPerGuest_SpeciesVariety,
+  aes(x = SpeciesVarietyGroup, y = TipsPerGuest, fill = SpeciesVarietyGroup)
+) +
+  
+  geom_boxplot(
+    outlier.shape = NA,
+    fill = NA
+  ) +
+  
+  stat_summary(
+    fun = mean,
+    geom = "crossbar",
+    color = "darkgray",
+    width = 0.75,
+    size = 0.35
+  ) + # Add gray bar for the mean
+  
+  geom_jitter(
+    aes(color = SpeciesVarietyGroup),
+    width = 0.15,
+    size = 1.8,
+    alpha = 0.6,
+    show.legend = FALSE
+  ) +
+  
+  scale_fill_manual(values = SpeciesVariety_Colors) +
+  
+  scale_color_manual(values = SpeciesVariety_Point_Colors) +
+  
+  scale_x_discrete(
+    labels = c(
+      "1 Marine mammal species + turtles" = "1 marine mammal\nspecies + turtles",
+      "2 Marine mammal species + turtles" = "2 marine mammal\nspecies + turtles"
+    )
+  ) +
+  
+  scale_y_continuous(
+    breaks = seq(0, 10, by = 2)) +
+  coord_cartesian(ylim = c(0, 10)) + # y-axis from 0-10, easier to view 
+  
+  labs(
+    title = "",
+    x = "Species observed",
+    y = "Tips per guest (USD)"
+  ) +
+  
+  theme_minimal(base_size = 14) +
+  theme(
+    panel.grid.major.x = element_blank(),   # remove vertical lines only
+    axis.line.x = element_line(color = "black", linewidth = 0.9),
+    axis.line.y = element_line(color = "black", linewidth = 0.9),
+    axis.ticks = element_line(color = "black", linewidth = 0.7),
+    axis.ticks.length = unit(3, "pt"),
+    legend.position = "none"
+  )
+
+Plot_TipsPerGuest_SpeciesVariety
+
+# Save figure
+ggsave(
+  filename = here("Output", "Plot_TipsPerGuest_SpeciesVariety.png"),
+  plot = Plot_TipsPerGuest_SpeciesVariety,
+  width = 10,
+  height = 6,
+  dpi = 300,
+  bg = "transparent"
+)
+```
+
+Here you can see that the more species of megafauna encountered on a trip tends to yield higher tips earned. There is an increase in the mean number of tips per guest, from nothing seen on a trip, to just turtles, to turtles plus one species of marine mammal, and turtles plus two other species of marine mammals. Data from the last category, however, are limited to a few sightings.
+
+- **Does turtle abundance affect tips per guest?**
+
+  We often encounter different number of turtles on each trip, so it would be interesting to see if this has an effect on the amount of tips earned. This is kind of a weird challenge to plot as a scatterplot, as there will be many trips with 1 turtle, 2 turtles, 3 turtles, etc, which makes the scatterplot look more like vertical bars of points. I do remember earlier in the semester there was some way that was mentioned to fix this.
+
+Create the dataframe for the analysis
+
+```{r}
+# Create analysis dataframe
+Analysis_TipsPerGuest_TurtleAbundance <- Town_Regular_3Removed |>
+  filter(
+    OnlyTurtles == 1 # only turtles present, no other species
+  ) |>
+  mutate(
+    NumTurtles = as.numeric(NumTurtles) # make sure turtles column is numeric
+  ) |>
+  filter(
+    !is.na(NumTurtles), # no nas
+    !is.na(TipsPerGuest) #no nas
+  )
+```
+
+Plot data
+
+```{r}
+#| fig-cap: A scatterplot showing the tips per guest as a function of the number of turtles observed on the trip. Each dot represents a trip. The solid black line denotes the OLS linear regression, with the gray shaded region representing the 95% CI around the regression line. 
+
+Plot_TipsPerGuest_TurtleAbundance <- ggplot(
+  Analysis_TipsPerGuest_TurtleAbundance,
+  aes(x = NumTurtles, y = TipsPerGuest)
+) +
+  
+  # Jitter will allow for spread in points 
+  geom_jitter(
+    width = 0.25,    # small sideways spread
+    height = 0,      # never move points up or down since tip (y) values must stay exact
+    color = "#458B00",
+    alpha = 0.65,
+    size = 3
+  ) +
+  
+  # Same regression as the first scatterplot
+  stat_poly_line(color = "black") + # Uses ggpmisc for line and shaded SE
+  stat_poly_eq(use_label(c("eq", "R2")), # Add equation and r squared
+               label.x = 0.95, label.y = 0.87) + # adjust positioning 
+  
+  
+  labs(
+    x = "Number of turtles seen",
+    y = "Tips per guest (USD)"
+  ) +
+  
+  scale_x_continuous(breaks = seq(1, 12, by = 1)) +
+  scale_y_continuous(breaks = seq(0, 8, by = 2)) +
+  coord_cartesian(xlim = c(1, 12.5), ylim = c(0, 9)) +
+  
+  theme_bw(base_size = 14) +
+  theme(
+    panel.grid.minor.x = element_blank(),     # remove all in-between lines on x
+    axis.line.x = element_line(color = "black", linewidth = 0.9),
+    axis.line.y = element_line(color = "black", linewidth = 0.9),
+    axis.ticks = element_line(color = "black", linewidth = 0.7),
+    axis.ticks.length = unit(3, "pt")
+  )
+
+# Show figure
+Plot_TipsPerGuest_TurtleAbundance
+
+# Save figure
+ggsave(
+  filename = here("Output", "Plot_TipsPerGuest_TurtleAbundance.png"),
+  plot = Plot_TipsPerGuest_TurtleAbundance,
+  width = 10,
+  height = 6,
+  dpi = 300,
+  bg = "transparent"
+)
+```
+
+This plot demonstrates that there is virtually no effect of the number of turtles observed on a trip and the number of tips earned per guest. Both the slope and r squared are zero, indicating no additional earnings per turtle observed and no relationship between the two variables.
+
+- How do different aspects of dolphin encounters affect our tips earned?
+
+  We have many dolphin encounters with detailed data on the encounters. Things like duration of the encounter, encounter distance, how long into the trip the encounter was, and the number of animals encountered. I only started collected these data later into the study period, so some plots do not have sufficient data yet, but from a policy perspective they are interesting. Now we should put together a four panel plot displaying how each of these things impacts our tips earned.
+
+First, I will create a dataframe for all of the trips where I collected this more "detailed data".
+
+```{r}
+DetailedEncounters_Regular_3Removed <- Town_Regular_3Removed |>
+  filter(
+    !is.na(EncounterTimePercentage),
+    OneMMPresence == 1, # no other species besides dolphins
+    Turtles == 1 # turtles always present, never absent
+  ) |>
+  mutate(
+    GroupSize = as.numeric(GroupSize), # make numeric 
+    EncounterDuration = as.numeric(EncounterDuration),
+    EncounterTimePercentage = as.numeric(EncounterTimePercentage)
+  )
+```
+
+Then I will create a dataframe and plot for each analysis separately before combining
+
+1.  Group size (number of animals encountered)
+
+Dataframe
+
+```{r}
+# Create analysis dataframe
+Analysis_TipsPerGuest_DolphinGroupSize <- DetailedEncounters_Regular_3Removed |>
+  mutate(
+    GroupSize = as.numeric(GroupSize) # double check this is numeric, though probably fine already
+  ) |>
+  filter(
+    !is.na(GroupSize),
+    !is.na(TipsPerGuest)
+  )
+```
+
+Plot
+
+```{r}
+#| fig-cap: A scatterplot showing the tips per guest as a function of the number of dolphins observed on the trip. Each dot represents a trip. The solid black line denotes the OLS linear regression, with the gray shaded region representing the 95% CI around the regression line. 
+
+Plot_TipsPerGuest_DolphinGroupSize <- ggplot(
+  Analysis_TipsPerGuest_DolphinGroupSize,
+  aes(x = GroupSize, y = TipsPerGuest)
+) +
+  
+  # Raw data points
+  geom_point(
+    color = "#00BFFF",
+    alpha = 0.65,
+    size = 3.5
+  ) +
+  
+  # Same regression as the first scatterplot
+  stat_poly_line(color = "black") + # Uses ggpmisc for line and shaded SE
+  stat_poly_eq(use_label(c("eq", "R2")), # Add equation and r squared
+               label.x = 0.95, label.y = 0.87) + # adjust positioning 
+  
+  scale_y_continuous(breaks = seq(0, 8, by = 2)) +
+  coord_cartesian(ylim = c(0, 8)) +
+  
+  labs(
+    x = "Number of dolphins seen",
+    y = "Tips per guest (USD)"
+  ) +
+  
+  theme_bw(base_size = 14) +
+  theme(
+    axis.line.x = element_line(color = "black", linewidth = 0.9),
+    axis.line.y = element_line(color = "black", linewidth = 0.9),
+    axis.ticks = element_line(color = "black", linewidth = 0.7),
+    axis.ticks.length = unit(3, "pt")
+  )
+
+# Show final figure
+Plot_TipsPerGuest_DolphinGroupSize
+
+# Save figure
+ggsave(
+  filename = here("Output", "Plot_TipsPerGuest_DolphinGroupSize.png"),
+  plot = Plot_TipsPerGuest_DolphinGroupSize,
+  width = 10,
+  height = 6,
+  dpi = 300,
+  bg = "transparent"
+)
+```
+
+2.  Encounter duration (amount of time spent with dolphins)
+
+Dataframe
+
+```{r}
+
+Analysis_TipsPerGuest_EncounterDuration <- DetailedEncounters_Regular_3Removed |>
+  mutate(
+    EncounterDuration = as.numeric(EncounterDuration)
+  ) |>
+  filter(
+    !is.na(EncounterDuration),
+    !is.na(TipsPerGuest)
+  )
+```
+
+Plot
+
+```{r}
+#| fig-cap: A scatterplot showing the tips per guest as a function of the dolphin encounter duration. Each dot represents a trip. The solid black line denotes the OLS linear regression, with the gray shaded region representing the 95% CI around the regression line. 
+
+Plot_TipsPerGuest_EncounterDuration <- ggplot(
+  Analysis_TipsPerGuest_EncounterDuration,
+  aes(x = EncounterDuration, y = TipsPerGuest)
+) +
+  
+  # Raw data points
+  geom_point(
+    color = "#00BFFF",
+    alpha = 0.65,
+    size = 3.5
+  ) +
+  
+  # Same regression as the first scatterplot
+  stat_poly_line(color = "black") + # Uses ggpmisc for line and shaded SE
+  stat_poly_eq(use_label(c("eq", "R2")), # Add equation and r squared
+               label.x = 0.95, label.y = 0.87) + # adjust positioning 
+ 
+  scale_y_continuous(breaks = seq(0, 8, by = 2)) +
+  coord_cartesian(ylim = c(0, 8)) +
+  
+  labs(
+    x = "Encounter duration (minutes)",
+    y = "Tips per guest (USD)"
+  ) +
+  
+  theme_bw(base_size = 14) +
+  theme(
+    axis.line.x = element_line(color = "black", linewidth = 0.9),
+    axis.line.y = element_line(color = "black", linewidth = 0.9),
+    axis.ticks = element_line(color = "black", linewidth = 0.7),
+    axis.ticks.length = unit(3, "pt")
+  )
+
+# Show final figure
+Plot_TipsPerGuest_EncounterDuration
+
+# Save figure
+ggsave(
+  filename = here("Output", "Plot_TipsPerGuest_EncounterDuration.png"),
+  plot = Plot_TipsPerGuest_EncounterDuration,
+  width = 10,
+  height = 6,
+  dpi = 300,
+  bg = "transparent"
+)
+```
+
+3.  Encounter distance (minimum distance from the boat to the closest dolphin in the group during the encounter)
+
+Dataframe
+
+```{r}
+Analysis_TipsPerGuest_EncounterDistance <- DetailedEncounters_Regular_3Removed |>
+  mutate(
+    EncounterDistance = as.numeric(EncounterDistance)
+  ) |>
+  filter(
+    !is.na(EncounterDistance),
+    !is.na(TipsPerGuest),
+    Bowride != 1 # We do not want to include bowriding dolphins, as this clusters the data at 1
+  )
+```
+
+Plot
+
+```{r}
+#| fig-cap: A scatterplot showing the tips per guest as a function of the minimum dolphin encounter distance during the trip. Each dot represents a trip. The solid black line denotes the OLS linear regression, with the gray shaded region representing the 95% CI around the mean. 
+
+Plot_TipsPerGuest_EncounterDistance <- ggplot(
+  Analysis_TipsPerGuest_EncounterDistance,
+  aes(x = EncounterDistance, y = TipsPerGuest)
+) +
+  
+  # Raw data points
+  geom_point(
+    color = "#00BFFF",
+    alpha = 0.65,
+    size = 3.5
+  ) +
+  
+  # Same regression as the first scatterplot
+  stat_poly_line(color = "black") + # Uses ggpmisc for line and shaded SE
+  stat_poly_eq(use_label(c("eq", "R2")), # Add equation and r squared
+               label.x = 0.95, label.y = 0.87) + # adjust positioning 
+  
+  scale_y_continuous(breaks = seq(0, 8, by = 2)) +
+  coord_cartesian(ylim = c(0, 8)) +
+  
+  labs(
+    x = "Encounter distance (m)",
+    y = "Tips per guest (USD)"
+  ) +
+  
+  theme_bw(base_size = 14) +
+  theme(
+    axis.line.x = element_line(color = "black", linewidth = 0.9),
+    axis.line.y = element_line(color = "black", linewidth = 0.9),
+    axis.ticks = element_line(color = "black", linewidth = 0.7),
+    axis.ticks.length = unit(3, "pt")
+  )
+
+# Show final figure
+Plot_TipsPerGuest_EncounterDistance
+
+# Save figure
+ggsave(
+  filename = here("Output", "Plot_TipsPerGuest_EncounterDistance.png"),
+  plot = Plot_TipsPerGuest_EncounterDistance,
+  width = 10,
+  height = 6,
+  dpi = 300,
+  bg = "transparent"
+)
+```
+
+4.  Encounter timing (how long into the trip before the group was sighted?)
+
+Dataframe
+
+```{r}
+Analysis_TipsPerGuest_EncounterTimePercentage <- DetailedEncounters_Regular_3Removed |>
+  mutate(
+    EncounterTimePercentage = as.numeric(EncounterTimePercentage)
+  ) |>
+  filter(
+    !is.na(EncounterTimePercentage),
+    !is.na(TipsPerGuest),
+    TwoEncounters == 0 # only one encounter during the trip
+  )
+```
+
+Plot
+
+```{r}
+#| fig-cap: A scatterplot showing the tips per guest as a function of the time of the encounter relative to the start of the trip. Each dot represents a trip. The solid black line denotes the OLS linear regression, with the gray shaded region representing the 95% CI around the mean. 
+
+
+Plot_TipsPerGuest_EncounterTimePercentage <- ggplot(
+  Analysis_TipsPerGuest_EncounterTimePercentage,
+  aes(x = EncounterTimePercentage, y = TipsPerGuest)
+) +
+  
+  # Raw data points
+  geom_point(
+    color = "#00BFFF",
+    alpha = 0.65,
+    size = 3.5
+  ) +
+  
+  # Same regression as the first scatterplot
+  stat_poly_line(color = "black") + # Uses ggpmisc for line and shaded SE
+  stat_poly_eq(use_label(c("eq", "R2")), # Add equation and r squared
+               label.x = 0.95, label.y = 0.87) + # adjust positioning 
+  
+  scale_y_continuous(breaks = seq(0, 8, by = 2)) +
+  coord_cartesian(ylim = c(0, 8)) +
+  
+  labs(
+    x = "Encounter timing (% of trip completed)",
+    y = "Tips per guest (USD)"
+  ) +
+  
+  theme_bw(base_size = 14) +
+  theme(
+    axis.line.x = element_line(color = "black", linewidth = 0.9),
+    axis.line.y = element_line(color = "black", linewidth = 0.9),
+    axis.ticks = element_line(color = "black", linewidth = 0.7),
+    axis.ticks.length = unit(3, "pt")
+  )
+
+# Show final figure
+Plot_TipsPerGuest_EncounterTimePercentage
+
+# Save figure
+ggsave(
+  filename = here("Output", "Plot_TipsPerGuest_EncounterTimePercentage.png"),
+  plot = Plot_TipsPerGuest_EncounterTimePercentage,
+  width = 10,
+  height = 6,
+  dpi = 300,
+  bg = "transparent"
+)
+```
+
+Combine all plots into one figure using patch work
+
+```{r}
+#| fig-width: 15
+#| fig-height: 12
+#| message: false
+#| fig-cap: A four-panel scatterplot showing the tips per guest as a function of the A) dolphin group size, B) encounter duration, C) minimum encounter distance, and D) the timing of the encounter. Each dot represents a trip. The solid black line denotes the OLS linear regression, with the gray shaded region representing the 95% CI around the mean. 
+
+
+# Four-panel figure for all dolphin detailed encounter analyses
+Plot_FourPanel_TipsPerGuest_EncounterMetrics <- wrap_plots(
+  Plot_TipsPerGuest_DolphinGroupSize + labs(tag = "A"), # Add each individual plot
+  Plot_TipsPerGuest_EncounterDuration + labs(tag = "B"),
+  Plot_TipsPerGuest_EncounterDistance + labs(tag = "C"),
+  Plot_TipsPerGuest_EncounterTimePercentage + labs(tag = "D"),
+  ncol = 2 # two columns
+) +
+  plot_layout(axis_titles = "collect") & theme(
+    text = element_text(size = 11),
+    axis.title = element_text(size = 20),   # "Number of dolphins seen", etc.
+    axis.text  = element_text(size = 16),   # the tick numbers
+    plot.tag   = element_text(face = "bold", size = 22) # panel letters
+  )
+
+# Show figure
+Plot_FourPanel_TipsPerGuest_EncounterMetrics
+
+# Save figure
+ggsave(
+  filename = here("Output", "Plot_FourPanel_TipsPerGuest_EncounterMetrics.png"),
+  plot = Plot_FourPanel_TipsPerGuest_EncounterMetrics,
+  width = 15,
+  height = 12,
+  dpi = 300,
+  bg = "transparent"
+)
+```
+
+From this four-panel plot, we see some interesting results regarding these different encounter dynamics. First, each of these variables alone are weak predictors for the amount of tips earned per guest. However, the two variables that were most influential were the number of dolphins seen and the duration of the encounter. The distance of an encounter had little effect on the tips earned, but more data is needed, particularly at further distances. The encounter timing (how long into the trip was the group observed) also had little effect on the tips earned. This was not too surprising to me, but I did expect a positive relationship, as I hypothesized that ending the trip "on a high note" would leave guests feeling more satisfied.
