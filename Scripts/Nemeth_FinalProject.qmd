@@ -11,6 +11,14 @@ warning: false
 theme: minty
 ---
 
+## Introduction
+
+The negative effects of wildlife tourism are well documented, yet this industry can generate substantial revenue, complicating the implementation of policy. More desirable encounters during a trip (e.g., more encounters, closer encounters, etc) are associated with greater guest satisfaction, but also increase the potential for negative effects in the wildlife observed. Furthermore, in certain nations tips may constitute a considerable percentage of an employees total earnings and typically increase with guest satisfaction. Therefore, employees onboard trips may feel encouraged to pursue opportunities that may be more costly for the wildlife in attempt to maximize their income generated.
+
+Prior studies have focused on the earnings of the businesses and guest satisfaction as a result of various aspects of wildlife presence and encounter quality, but data lacks on how these encounters directly effect the tips earned by the crew. As the crew onboard trips are the ultimate determinants of how to command their tour around wildlife, an understanding of the effects of these encounters on the income they could generate through tips is crucial for the decision making of the crew. Furthermore, policy that attempts to regulate wildlife tourism should consider all data affecting the wildlife and the crew, to make the most informed decisions possible when considering both the pros and cons of wildlife tourism.
+
+## Data preparation
+
 Load libraries
 
 ```{r}
@@ -148,9 +156,9 @@ Town_Regular <- Data |>
   filter(Location == "Town", Sunset == 0) 
 ```
 
-**Visualizing the data**
+## **Visualizing the data**
 
-- **Tips per guest as a function of the number of guests onboard**
+**Tips per guest as a function of the number of guests onboard**
 
 First, I think it makes sense to create an exploratory plot showing the effect of the number of passengers onboard a trip and the tips earned per passenger. You could hypothesize that as the boat nears capacity, the satisfaction of some guests may decline, leading to less tips earned. If significant, we may need to consider this effect in further analyses.
 
@@ -194,7 +202,7 @@ ggsave(
 
 This exploratory plot shows a weak negative relationship between the number of guests on a trip and the amount of tips earned per guest. This makes sense, as guest satisfaction is expected to decline as the boat nears capacity. However, the weak nature of the relationship does not warrant inclusion of the number of guests onboard in further modelling decisions.
 
-- **Tips per guest as a function of the captain leading the trip**
+**Tips per guest as a function of the captain leading the trip**
 
 Another potentially big confounding variable is the captain of the trip. Each trip consists of one captain and one deckhand, and I was always the deckhand. Anecdotally, I noticed some captains seemed to generate more money than others, so I wanted to explore this, and incorporate when marine mammals were present or not.
 
@@ -347,7 +355,7 @@ Town_Regular_3Removed <- Town_Regular |>
   filter(Captain != 3)
 ```
 
-- **How do** **tips per guest change when marine mammals are present or not?**
+**How do** **tips per guest change when marine mammals are present or not?**
 
 The primary goal of this work is to quantify the effect that marine megafauna has on the tips earned on a trip.
 
@@ -487,7 +495,7 @@ Result_Extra_Tips_Over_Pay_Percent <- (Result_Extra_Tips_Per_Trip/35) * 100
 
 Here you can see that on average the crew earns \$`r round(Result_Difference_TipsPerGuest_MMPresence, 2)` (`r round(Result_PercentIncrease_TipsPerGuest_MMPresence, 1)`%) more in tips per guest when marine mammals are present. Given an average of `r round(result_mean_guests, 1)` guests per trip, and the fact that I earn \$35 per trip, this represents approximately \$`r round(Result_Extra_Tips_Per_Trip, 2)` more per trip, or a `r round(Result_Extra_Tips_Over_Pay_Percent, 1)`% increase over my \$35 per trip base pay.
 
-- **Do tips per guest differ depending on the marine megafauna group observed?**
+**Do tips per guest differ depending on the marine megafauna group observed?**
 
 Make the dataframe for this plot/analysis (still excluding captain 3). We want to look if there are any differences between the different species of megafauna observed. To do this, we need to only include trips where one species of megafauna was seen. However, turtles are seen on \>95% of trips, so we will include those with other species of megafauna, but these can be compared with the just "Turtles" box to see how much of an impact the other species has on tips earned.
 
@@ -634,7 +642,7 @@ ggsave(
 
 The main takeaway here is that there is some effect of the species of megafauna observed and the amount of tips earned. This is similar to the last plot, but offers more detail, as we include trips when nothing was seen and we also split up marine mammals into their own species. You can see that even just seeing a turtle, relative to seeing nothing, increases the crew's earnings. Furthermore, as the species continue to grow in size, the tips earned per guest increases. More data are needed for humpback whales to make the comparisons stronger.
 
-- **Do tips per guest differ depending on the variety of marine megafauna species observed?**
+**Do tips per guest differ depending on the variety of marine megafauna species observed?**
 
 One could hypothesize that seeing multiple different species of megafauna rather than just one or even none. Here we can visualize that difference. I will start by creating a dataframe, similar to the above analysis, where we create a column for number of megafauna species observed and another for tips per guest.
 
@@ -792,9 +800,9 @@ ggsave(
 
 Here you can see that the more species of megafauna encountered on a trip tends to yield higher tips earned. There is an increase in the mean number of tips per guest, from nothing seen on a trip, to just turtles, to turtles plus one species of marine mammal, and turtles plus two other species of marine mammals. Data from the last category, however, are limited to a few sightings.
 
-- **Does turtle abundance affect tips per guest?**
+**Does turtle abundance affect tips per guest?**
 
-  We often encounter different number of turtles on each trip, so it would be interesting to see if this has an effect on the amount of tips earned. This is kind of a weird challenge to plot as a scatterplot, as there will be many trips with 1 turtle, 2 turtles, 3 turtles, etc, which makes the scatterplot look more like vertical bars of points. I do remember earlier in the semester there was some way that was mentioned to fix this.
+We often encounter different number of turtles on each trip, so it would be interesting to see if this has an effect on the amount of tips earned. This is kind of a weird challenge to plot as a scatterplot, as there will be many trips with 1 turtle, 2 turtles, 3 turtles, etc, which makes the scatterplot look more like vertical bars of points. I do remember earlier in the semester there was some way that was mentioned to fix this.
 
 Create the dataframe for the analysis
 
@@ -872,9 +880,9 @@ ggsave(
 
 This plot demonstrates that there is virtually no effect of the number of turtles observed on a trip and the number of tips earned per guest. Both the slope and r squared are zero, indicating no additional earnings per turtle observed and no relationship between the two variables.
 
-- How do different aspects of dolphin encounters affect our tips earned?
+**How do different aspects of dolphin encounters affect our tips earned?**
 
-  We have many dolphin encounters with detailed data on the encounters. Things like duration of the encounter, encounter distance, how long into the trip the encounter was, and the number of animals encountered. I only started collected these data later into the study period, so some plots do not have sufficient data yet, but from a policy perspective they are interesting. Now we should put together a four panel plot displaying how each of these things impacts our tips earned.
+We have many dolphin encounters with detailed data on the encounters. Things like duration of the encounter, encounter distance, how long into the trip the encounter was, and the number of animals encountered. I only started collected these data later into the study period, so some plots do not have sufficient data yet, but from a policy perspective they are interesting. Now we should put together a four panel plot displaying how each of these things impacts our tips earned.
 
 First, I will create a dataframe for all of the trips where I collected this more "detailed data".
 
@@ -894,7 +902,7 @@ DetailedEncounters_Regular_3Removed <- Town_Regular_3Removed |>
 
 Then I will create a dataframe and plot for each analysis separately before combining
 
-1.  Group size (number of animals encountered)
+1.  **Group size (number of animals encountered)**
 
 Dataframe
 
@@ -962,7 +970,7 @@ ggsave(
 )
 ```
 
-2.  Encounter duration (amount of time spent with dolphins)
+2.  **Encounter duration (amount of time spent with dolphins)**
 
 Dataframe
 
@@ -1030,7 +1038,7 @@ ggsave(
 )
 ```
 
-3.  Encounter distance (minimum distance from the boat to the closest dolphin in the group during the encounter)
+3.  **Encounter distance (minimum distance from the boat to the closest dolphin in the group during the encounter)**
 
 Dataframe
 
@@ -1098,7 +1106,7 @@ ggsave(
 )
 ```
 
-4.  Encounter timing (how long into the trip before the group was sighted?)
+4.  **Encounter timing (how long into the trip before the group was sighted?)**
 
 Dataframe
 
@@ -1206,3 +1214,13 @@ ggsave(
 ```
 
 From this four-panel plot, we see some interesting results regarding these different encounter dynamics. First, each of these variables alone are weak predictors for the amount of tips earned per guest. However, the two variables that were most influential were the number of dolphins seen and the duration of the encounter. The distance of an encounter had little effect on the tips earned, but more data is needed, particularly at further distances. The encounter timing (how long into the trip was the group observed) also had little effect on the tips earned. This was not too surprising to me, but I did expect a positive relationship, as I hypothesized that ending the trip "on a high note" would leave guests feeling more satisfied.
+
+## Conclusion
+
+There was undoubtedly an increase in tips earned when megafauna were present on tours. Trips when no megafauna were seen showed the lowest tips earned, with even just one turtle sighting substantially increasing the tips earned per guest onboard. There was also a stark increase in tips per guest when marine mammals were present versus absent, and this was consistent across every captain in the company.
+
+Despite these increases in tipping income when megafauna was present, the effects of different encounter dynamics were generally weak. For example, the number of turtles observed had no detectable effect on the amount of tips earned, meaning that seeing seven turtles as opposed to one turtle did not yield substantially greater tips earned. Furthermore, weak relationships were observed between tips earned and the various aspects of dolphin encounters analyzed, including: encounter duration, encounter distance, and the number of dolphins observed.
+
+Interestingly, one captain earned substantially more than all of the other captains, earning more tips per guest on average when marine mammals were **absent** than any of the other captains averaged when marine mammals were **present**. This finding suggests that there are other, more efficient ways of increasing tips earned besides simply relying on wildlife encounters.
+
+The large abundance of literature around the negative effects of wildlife tourism on the health of individuals and animal populations suggest that overexposure, proximity, and other encounter tourism dynamics may be costly for various species. These findings demonstrate that there is a considerable economic benefit for the employees leading a tour when observing wildlife, but that extending the viewing duration or getting closer to the animals does not generate considerably more income. The mere presence of a species seems to be a much more important factor. As a result, it seems in the best interest of the employees to navigate their tours responsibly around wildlife, to reduce the negative impacts of their tours on the wildlife observed, ensuring a continued presence of wildlife for years to come.
